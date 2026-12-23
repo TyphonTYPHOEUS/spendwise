@@ -7,7 +7,7 @@ export function gate() {
       e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) : getComputedStyle(e).visibility !== 'hidden'
   })
   if (/^(?:passport|login|auth)\./.test(location.hostname) || /登录|登陆/.test(document.title) ||
-      visible('iframe[src*="login.taobao.com"],iframe[src*="passport.jd.com"],.login-dialog')) return 'login'
+      visible('iframe[src*="login.taobao.com"],iframe[src*="passport.jd.com"],iframe[src*="passport.goofish.com"],.login-dialog')) return 'login'
   if (/^(?:verify|captcha|sec|safe)\./.test(location.hostname) || /安全验证|滑块验证|验证码|访问验证|风险验证|访问受限|请完成验证/.test(document.title) ||
       visible('iframe[src*="captcha"],#nocaptcha,#J_MIDDLEWARE_FRAME_WIDGET,.JDJRV-wrap,#baxia-dialog-content')) return 'verification'
   return null
@@ -122,7 +122,8 @@ export function selectionChanged({ jd, label, oldSKU }) {
 
 // Price and promotion text can settle after skuId changes. Observe just the offer panels.
 export function priceSettled() {
-  const selector = '.page-right-sticky-floor,.product-price--main,[class*="block2--"],[class*="freight--"],.logistics-address-postage,[class*="quantityTip--"]'
+  const selector = /^(www\.)?goofish\.com$/.test(location.hostname) ? '[class*="item-main-info"],[class*="item-desc"]'
+    : '.page-right-sticky-floor,.product-price--main,[class*="block2--"],[class*="freight--"],.logistics-address-postage,[class*="quantityTip--"]'
   const panels = [...document.querySelectorAll(selector)].filter(e => e.getBoundingClientRect().height)
   if (!panels.length) return false
   return new Promise(resolve => {
@@ -142,4 +143,84 @@ export function priceSettled() {
     deadline = setTimeout(() => finish(false), 4000)
     changed()
   })
+}
+
+// Standalone functions passed to Ego Lite. Do not inspect profiles, messages or recommendations.
+export function goofishReady({search}) {
+  if (/登录|登陆|验证|访问受限/.test(document.title)) return true
+  const visible = selector => [...document.querySelectorAll(selector)].some(n=>n.getBoundingClientRect().height>0)
+  if (visible('iframe[src*="passport.goofish.com"],iframe[src*="captcha"],#nocaptcha,#baxia-dialog-content')) return true
+  if (search) return visible('a[href*="/item?"]')
+  return visible('[class*="item-main-info"] [class*="price--"],[class*="item-price"],[class*="item-status"]')
+}
+
+export function goofishCards(query) {
+  const origin = new URL(location.href)
+  if (!['https://www.goofish.com','https://goofish.com'].includes(origin.origin) ||
+      origin.pathname!=='/search' || origin.searchParams.getAll('q').length!==1 || origin.searchParams.get('q')!==query) return null
+  const cards = []
+  for (const card of document.querySelectorAll('a[href*="/item?"]')) {
+    if (!card.getBoundingClientRect().height || card.closest('[hidden],[aria-hidden="true"],[class*="recommend"]')) continue
+    let url
+    try { url = new URL(card.href) } catch { continue }
+    if (!['https://www.goofish.com','https://goofish.com'].includes(url.origin) || url.username || url.password ||
+      url.pathname!=='/item' || url.searchParams.getAll('id').length!==1) continue
+    const id = url.searchParams.get('id')
+    if (!/^\d{6,18}$/.test(id)) continue
+    const titleNode = card.querySelector('[class*="main-title--"]') || card.querySelector('[class*="row1-wrap-title"],[class*="item-title"]')
+    const title = (titleNode?.innerText || card.querySelector('img[alt]')?.alt || '').trim()
+    if (!title || title.length>350 || /https?:|@|[0-9]{7}|电话|微信|地址|私信号/.test(title)) continue
+    const amount = (card.querySelector('[class*="price-wrap--"]') ||
+      card.querySelector('[class*="price--"],[class*="price-num"]'))?.innerText || ''
+    const price = amount.normalize('NFKC').replace(/\s+/g,'')
+    cards.push({site:'goofish',id,title,price:/^¥?\d{1,7}(?:\.\d{1,2})?$/.test(price) ? '¥'+price.replace('¥','') : ''})
+    if (cards.length>=60) break
+  }
+  return cards
+}
+
+export function goofishView() {
+  const url = new URL(location.href)
+  const id = url.searchParams.get('id')
+  if (!['https://www.goofish.com','https://goofish.com'].includes(url.origin) || url.username || url.password ||
+      url.pathname!=='/item' || url.searchParams.getAll('id').length!==1 || !/^\d{6,18}$/.test(id)) return {}
+  const visible = el => el.getBoundingClientRect().height>0 && !el.closest('[aria-hidden="true"],[hidden],[class*="recommend"],[class*="comment"]') &&
+    (typeof el.checkVisibility!=='function' || el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))
+  const many = (scope,sel) => [...scope.querySelectorAll(sel)].filter(visible)
+  const first = (scope,sel) => many(scope,sel)[0]
+  const text = e => e?.innerText?.trim() || ''
+  const main = first(document,'[class*="item-main-container"]') || first(document,'[class*="item-container"]')
+  const panels = many(main || document,'[class*="item-main-info"]')
+  const panel = panels[0]
+  if (!panel || panels.length!==1) return {}
+  const root = main || panel
+  const priceNodes = many(panel,'[class*="price--"],[class*="item-price"],[class*="price-num"]')
+    .filter(el=>!el.closest('del,s,[class*="original"],[class*="old-price"]'))
+  const prices = [...new Set(priceNodes.map(text).filter(Boolean))]
+  const price = prices.length===1 ? prices[0] : ''
+  const notice = text(first(panel,'[class*="tips--"],[class*="price-tip"]'))
+  const special = /砍价|助力|拍卖|起拍|到手价|券后|补贴|限新|拼单|定金|直接买|拍下减/.test(notice)
+  const titleNode = first(root,'[class*="item-title"],h1')
+  const descNode = first(root,'[class*="main--"][class*="open"],[class*="item-desc"]') ||
+    many(root,'span[class*="desc--"],[class*="description--"]').find(el=>!el.closest('[class*="card--"]'))
+  let hiddenTerms = false
+  const clean = value => value.split(/[\r\n，,。；;]/u).filter(s=>{
+    const privateInfo = /(?:https?:|@|[0-9]{7}|收货|配送至|地址|街道|手机号|电话|订单号|微信|二维码|联系方式|加v|[V微]信|QQ号|私信号)/i.test(s)
+    if (privateInfo && /运费|邮费|到付|偏远|自提|面交|不发货|补差|押金|已售/.test(s)) hiddenTerms = true
+    return !privateInfo
+  }).join('，')
+  const raw = text(descNode)
+  const title = clean(text(titleNode) || raw.split('\n')[0]).slice(0,180)
+  const description = clean(raw).slice(0,2600)
+  const shipping = many(panel,'[class*="freight"],[class*="shipping"],[class*="postage"],[class*="delivery"],[class*="express"],[class*="tag--"],[class*="post--"]')
+    .filter(el=>!el.closest('[class*="card--"]')).map(text)
+    .filter(s=>s.length<=45 && /包邮|自提|邮费|运费|到付|免邮|面交|快递|不邮寄/.test(s)).map(clean).join(' ')
+  const status = many(root,'[class*="item-status"],[class*="sold"],[class*="off-shelf"],button,[role="button"],[class*="btn--"],[class*="want--"],[class*="buy--"]')
+  const actions = status.map(text).filter(s=>s.length<=40).join(' ')
+  const active = status.some(el=>/^(我想要|立即购买|立即购买宝贝|立即下单|去购买|直接买)$/.test(text(el)) &&
+    !el.closest('[disabled],[aria-disabled="true"],[class*="disabled"]'))
+  const stock = /已售出|卖掉了|已卖出|已被拍下/.test(actions) ? '已售出' :
+    /下架|已删除|宝贝不存在|交易关闭/.test(actions) ? '已下架' : active ? '在售' : '未知'
+  return {site:'goofish',id,title,description,shipping:shipping.slice(0,160),block:price.slice(0,48),stock,special,
+    truncated:hiddenTerms || raw.length>2600 || price.length>48 || shipping.length>160}
 }

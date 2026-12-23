@@ -1,4 +1,5 @@
 import * as dom from './dom.mjs'
+import { listingFacts } from './goofish.mjs'
 import { choose, exclude, itemURL, jdSingleSKU, shortlist } from './offers.mjs'
 
 export const SPACE = '省钱skill 同款价格核对'
@@ -24,6 +25,7 @@ async function wait(page, predicate, args) {
 export function searchURL(site, request) {
   const words = site === 'jd' && /^[A-Za-z0-9-]{6,}$/.test(request.model) ? request.model
     : [request.brand, request.model].filter(Boolean).join(' ')
+  if (site === 'goofish') return 'https://www.goofish.com/search?q=' + encodeURIComponent(words)
   return site === 'jd' ? 'https://search.jd.com/Search?keyword=' + encodeURIComponent(words) + '&enc=utf-8'
     : 'https://s.taobao.com/search?q=' + encodeURIComponent(words)
 }
@@ -51,7 +53,7 @@ async function navigate(page, url, args) {
         here.searchParams.get(param) !== target.searchParams.get(param)) return false
   }
   await check(page)
-  const loaded = await wait(page, dom.loaded, args)
+  const loaded = await wait(page, args.goofish ? dom.goofishReady : dom.loaded, args)
   await check(page)
   return loaded
 }
@@ -111,6 +113,19 @@ export async function detail(page, candidate, model, specs = []) {
   return { ...final, stable, switchedFrom: final.id !== candidate.id ? candidate.id : undefined }
 }
 
+// Goofish listings have no shop SKU to switch. Never click purchase, chat or seller controls.
+async function readResale(page, candidate, ready, request) {
+  const first = await page.evaluate(dom.goofishView)
+  if (first.id!==candidate.id || first.site!=='goofish') return {issue:'未能确认闲鱼商品页'}
+  const quiet = ready && await page.evaluate(dom.priceSettled)
+  await check(page)
+  const last = await page.evaluate(dom.goofishView)
+  await check(page)
+  if (last.id!==candidate.id || last.site!=='goofish') return {issue:'读取时闲鱼商品发生变化'}
+  const stable = quiet && JSON.stringify(first)===JSON.stringify(last)
+  return {site:'goofish', id:first.id, resale:listingFacts({...last,stable},request), checkedAt:new Date().toISOString()}
+}
+
 // Read the buyer's exact landing page. No selection changes, even on a multi-model page.
 async function inspect(page, candidate, ready) {
   const initial = await page.evaluate(dom.detailView)
@@ -154,7 +169,7 @@ export async function runRound(api, step) {
   const page = task.page(ours.label)
   try {
     const search = step.type === 'search', { candidate, request } = step
-    const jd = step.site === 'jd'
+    const jd = step.site === 'jd', goofish = step.site === 'goofish'
     const url = search ? searchURL(step.site,request) : itemURL(candidate.site,candidate.id,candidate.sku)
     if (!url) return {status:'stopped'}
     // After explicit confirmation, preserve any selection the buyer just completed.
@@ -167,14 +182,17 @@ export async function runRound(api, step) {
           new URL(location.href).searchParams.get('id') === u.searchParams.get('id')
       },url)
     }
-    const ready = onTarget ? await wait(page,dom.loaded,{jd,search}) : await navigate(page,url,{jd,search})
+    const ready = onTarget ? await wait(page,goofish ? dom.goofishReady : dom.loaded,{jd,search}) :
+      await navigate(page,url,{jd,search,goofish})
     if (onTarget) await check(page)
     if (search) {
-      const cards = ready && await page.evaluate(dom.searchCards,{jd,model:request.model})
+      const cards = ready && (goofish ? await page.evaluate(dom.goofishCards,new URL(url).searchParams.get('q')) :
+        await page.evaluate(dom.searchCards,{jd,model:request.model}))
       await check(page)
       if (!cards) return {status:'ok',issue:'无法读取搜索页',items:[]}
       return {status:'ok', ...shortlist(cards,request,step.sites)}
     }
+    if (goofish) return {status:'ok',page:await readResale(page,candidate,ready,request)}
     let view
     if (step.type === 'inspect') view = await inspect(page,candidate,ready)
     else if (!ready) view = {issue:'商品页未提供可读的规格和价格'}

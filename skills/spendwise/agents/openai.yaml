@@ -1,4 +1,4 @@
 interface:
   display_name: "省钱skill"
-  short_description: "下单前看一眼。发商品图、链接或购物车，核对到手价，看看值不值得买。"
+  short_description: "发商品图、链接或购物车核价，分开比较全新店铺与闲鱼挂牌。"
   default_prompt: "用 $spendwise 帮我看看这单值不值，先说建议和最重要的理由。"

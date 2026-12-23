@@ -1,13 +1,8 @@
 // Pure comparison rules. Monetary values stay in integer fen until the final report.
-export const platforms = { jd: '京东', taobao: '淘宝', tmall: '天猫' }
-export const norm = s => String(s ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim()
-const literal = s => s.replace(/[.*+?^$()|[\]\\]/g, '\\$&')
-
-export function matches(text, model) {
-  const expr = literal(norm(model)).replace(/ /g, '\\s+')
-  return !!expr && new RegExp('(?<![A-Z0-9])' + expr +
-    '(?![A-Z0-9+]|[-.][A-Z0-9]|/(?!\\d{1,2}(?:K|英寸|寸)|HDR\\d|\\d{2,3}HZ|IPS\\b)[A-Z0-9]|\\s+(?:Pro|Ultra|Max|Plus|Mini|SE|Lite|Ti|Super)\\b|增强版|升级版)', 'i').test(norm(text))
-}
+import { amounts, firstPrice, literal, matches, mixedModel, money, needsMultiple, norm, yuan } from './product.mjs'
+import { skipResale, compareResale } from './goofish.mjs'
+export { firstPrice, matches, money, norm, yuan }
+export const platforms = { jd: '京东', taobao: '淘宝', tmall: '天猫', goofish: '闲鱼' }
 
 export function exclude(text) {
   const s = norm(text)
@@ -16,26 +11,6 @@ export function exclude(text) {
   if (/适用[于貼]?|专用配件|替换件|仅售|单卖|底座|支架配件|挂架|支架$|贴膜|保护膜|电源线|转接头|维修|包装箱|空盒|配件链接|补差|定金|订金|尾款|预售|海外购|海外专营|跨境/.test(s)) return '配件或交易条件不同'
   return null
 }
-
-export function money(s) {
-  const m = /^(\d{1,7})(?:\.(\d{1,2}))?$/.exec(norm(s))
-  return m ? Number(m[1]) * 100 + Number((m[2] || '').padEnd(2, '0')) : null
-}
-export const yuan = fen => Number.isSafeInteger(fen) ? (fen / 100).toFixed(2) : null
-
-function amounts(s) {
-  // If one amount is malformed, do not promote the next (often the list price).
-  const prices = []
-  for (const token of norm(s).split('¥').slice(1)) {
-    const m = /^\s*([1-9]\d{0,2}(?:,\d{3}){1,2}|\d{1,7})(?:\s*\.\s*(\d{1,2}))?(?!\d|\s*[.,]\s*[\d.,])/.exec(token)
-    if (!m) return []
-    const value = money(m[1].replaceAll(',','') + (m[2] ? '.' + m[2] : ''))
-    if (value == null) return []
-    prices.push(value)
-  }
-  return prices
-}
-export const firstPrice = s => amounts(s)[0] ?? null
 
 export function postage(text) {
   const s = norm(text).replace(/^(?:(?:快递|运费|普通配送|配送费)\s*:?\s*)/, '')
@@ -46,6 +21,7 @@ export function postage(text) {
 
 export function itemURL(site, id, sku) {
   if (!Object.hasOwn(platforms, site) || !/^\d{6,18}$/.test(id) || (sku && !/^\d{6,18}$/.test(sku))) return null
+  if (site === 'goofish') return sku ? null : 'https://www.goofish.com/item?id=' + id
   if (site === 'jd') return 'https://item.jd.com/' + id + '.html'
   const host = site === 'tmall' ? 'detail.tmall.com' : 'item.taobao.com'
   return 'https://' + host + '/item.htm?id=' + id + (sku ? '&skuId=' + sku : '')
@@ -59,12 +35,14 @@ export function shortlist(cards, request, sites) {
     const key = c.site + ':' + c.id
     if (!sites.includes(c.site) || !itemURL(c.site, c.id) || seen.has(key)) continue
     seen.add(key)
-    if (!matches(c.title, request.model) || exclude(c.title + ' ' + c.shop) || c.used) {
+    const resale = c.site === 'goofish'
+    if (!matches(c.title, request.model) || (resale ? skipResale(c.title) : exclude(c.title + ' ' + c.shop) || c.used)) {
       rejected++
       continue
     }
-    const seller = c.site + ':' + (c.shop || c.id)
-    const clean = { site: c.site, id: c.id, hint: firstPrice(c.price), promo: c.promo, shop: c.shop }
+    const seller = resale ? key : c.site + ':' + (c.shop || c.id)
+    const clean = { site: c.site, id: c.id, hint: firstPrice(c.price) }
+    if (!resale) Object.assign(clean,{ promo:c.promo, shop:c.shop })
     if (shops.has(seller)) reserve.push(clean)
     else { shops.add(seller); primary.push(clean) }
   }
@@ -78,14 +56,6 @@ export function shortlist(cards, request, sites) {
     list.splice(request.limit - 1, 0, official)
   }
   return { scanned: seen.size, rejected, items: list.concat(reserve.sort(byHint)).slice(0, request.limit) }
-}
-
-function mixedModel(label, model) {
-  // A selected label such as "Q27W5 / Q27W5X" still does not identify a single model.
-  const prefix = norm(model).match(/^[A-Z]+\d+/i)?.[0]
-  if (!prefix) return false
-  const rest = norm(label).replace(new RegExp(literal(norm(model)), 'ig'), ' ')
-  return new RegExp('(?<![A-Z0-9])' + literal(prefix) + '(?!\\d)', 'i').test(rest)
 }
 
 export function choose(options, model, specs = []) {
@@ -105,17 +75,6 @@ export function choose(options, model, specs = []) {
   return { review: '未找到可确认的目标规格', missing:true }
 }
 
-// A minimum quantity or a divided bundle price is not evidence of a single-unit price.
-const multiple = String.raw`(?<![\d.])(?:[2-9]|[1-9]\d+|[二两三四五六七八九十百]+)\s*[件台个只套盒包张瓶双支条本份袋]`
-const multiBuy = new RegExp([
-  String.raw`${multiple}\s*(?:起|以上|装|组合|同购|合购|到手|每件|可?享|立?减|打折|\d+(?:\.\d+)?折)`,
-  String.raw`(?:第|满|买|拍|购|至少|最少|需|起[购订]量?[:为]?|≥|>=)\s*${multiple}`,
-  '折合(?:单价|每件)|多件起购'
-].join('|'))
-function needsMultiple(text) {
-  // A limit is an upper bound. Other conditions in the same text still apply.
-  return multiBuy.test(norm(text).replace(/(?:最多|至多|上限|限)\s*(?:可\s*)?(?:购买|购|买|拍)/g, ''))
-}
 const quantityReview = '需核实单买一件的价格和起购量'
 
 const gates = [
@@ -181,6 +140,10 @@ export function jdSingleSKU(page, model) {
 // The page's default variant is a lead, never proof of buyer intent or a ranked offer.
 export function inspectOffer(candidate, page) {
   const { site, id, sku } = candidate
+  if (site === 'goofish') {
+    const { kind, ...inspection } = resaleOffer(candidate, page)
+    return { ...inspection, priceKind:kind }
+  }
   const result = { site:platforms[site], url:itemURL(site,id,sku), checkedAt:page.checkedAt }
   const review = reason => ({ ...result, reason })
   if (page.issue) return review(page.issue)
@@ -215,7 +178,21 @@ export function inspectOffer(candidate, page) {
   return result
 }
 
+function resaleOffer(candidate, page, request) {
+  const { site, id, hint } = candidate
+  const row = { site:platforms.goofish, url:itemURL(site,id), checkedAt:page.checkedAt }
+  if (page.site !== site || page.id !== id || page.issue ||
+      !['resale','review','excluded'].includes(page.resale?.kind) ||
+      (page.resale.kind==='resale' && !money(page.resale.total)))
+    return { ...row, kind:'review', reason:page.issue || '未能核实闲鱼商品页' }
+  const offer = { ...row, ...page.resale }
+  if (hint) offer.listing = yuan(hint)
+  if (offer.total && request?.baseline != null) offer.belowReference = yuan(request.baseline - money(offer.total))
+  return offer
+}
+
 export function evaluateOffer(candidate, page, request) {
+  if (candidate.site === 'goofish') return resaleOffer(candidate, page, request)
   const { site, id, hint } = candidate
   const row = { site: platforms[site], url: itemURL(site,id), checkedAt: page.checkedAt,
     listing: yuan(hint) }
@@ -275,7 +252,7 @@ export function evaluateOffer(candidate, page, request) {
 export function report(request, observations, coverage) {
   const out = { target: [request.brand, request.model].filter(Boolean).join(' '),
     currency: 'CNY', quantity: 1, specifications: request.specs || [], reference: yuan(request.baseline), coverage,
-    page: [], conditional: [], estimate: [], review: [], excluded: [] }
+    page: [], conditional: [], estimate: [], resale: [], review: [], excluded: [] }
   const seen = new Map(), conflicts = new Set()
   for (const { candidate, page } of observations) {
     const offer = evaluateOffer(candidate, page, request)
@@ -292,5 +269,6 @@ export function report(request, observations, coverage) {
   for (const {kind, ...offer} of seen.values()) out[kind].push(offer)
   for (const group of [out.page, out.conditional, out.estimate]) group.sort((a,b) => money(a.total) - money(b.total))
   out.distinctShops = new Set(out.page.map(o => o.shop)).size
+  compareResale(out.resale, out.page[0])
   return out
 }

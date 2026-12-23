@@ -6,16 +6,21 @@ import { money, norm, itemURL, platforms, inspectOffer, report } from './offers.
 import { SPACE } from './browser.mjs'
 
 const usage = [
-  '省钱skill · 比较一件全新标配商品的页面价格（人民币）',
+  '省钱skill · 比较单件商品报价（人民币），闲鱼挂牌与全新店铺分列。',
   'node scripts/compare.mjs --model "X27A5" --brand "示例" [--baseline 1800] [--limit 4]',
-  '--inspect tmall:80000001:30000001  只读一条商品页的当前规格，未知型号时单独用。亦可用 jd:10000001。',
-  '--sites jd,taobao,tmall  限定范围。淘宝与天猫共用一次搜索，默认三个站点。',
+  '--inspect tmall:80000001:30000001  只读一条商品页的当前规格，未知型号时单独用。亦可用 jd:10000001 或 goofish:90000001。',
+  '闲鱼也可传不带跟踪参数的公开链接 https://www.goofish.com/item?id=90000001。',
+  '--sites jd,taobao,tmall,goofish  同款找低价时加查闲鱼。只查闲鱼用 --sites goofish。',
+  '不指定站点默认只查京东、淘宝和天猫。淘宝与天猫共用一次搜索。',
   '--limit 1..5            每个搜索入口最多核实几条，默认 4。',
   '--spec "256GB"          需要在已选规格中核实的属性，可重复，最多 3 项。',
   '--item jd:123456789     只查指定公开商品编号，可重复，最多 5 条。',
   '--resume                买家确认处理完登录或验证后继续。可加 --pending 恢复未查项。',
   '只传公开型号、品牌、平台和商品编号。参考价留在本地，不要传密钥或私人链接。'
 ].join('\n')
+
+// Accept a clean public Goofish URL as a convenience. Never forward the original string.
+const publicRef = token => token.replace(/^https:\/\/(?:www\.)?goofish\.com\/item\?id=(\d{6,18})$/, 'goofish:$1')
 
 export function parseArgs(args) {
   const values = {}, items = [], specs = []
@@ -31,15 +36,15 @@ export function parseArgs(args) {
       if (specs.length >= 3) invalid()
       specs.push(norm(value))
     } else if (name === 'item') {
-      const m = /^(jd|taobao|tmall):(\d{6,18})$/.exec(value)
+      const m = /^(jd|taobao|tmall|goofish):(\d{6,18})$/.exec(publicRef(value))
       if (!m || !itemURL(m[1],m[2]) || items.length >= 5) invalid()
       if (!items.some(i=>i.site===m[1] && i.id===m[2])) items.push({site:m[1],id:m[2]})
     } else values[name] = value
   }
   if (values.inspect) {
     if (items.length || specs.length || Object.keys(values).some(k=>!['inspect','resume'].includes(k))) invalid()
-    const m = /^(jd|taobao|tmall):(\d{6,18})(?::(\d{6,18}))?$/.exec(values.inspect)
-    if (!m || (m[1] === 'jd' && m[3]) || !itemURL(m[1],m[2],m[3])) invalid()
+    const m = /^(jd|taobao|tmall|goofish):(\d{6,18})(?::(\d{6,18}))?$/.exec(publicRef(values.inspect))
+    if (!m || (['jd','goofish'].includes(m[1]) && m[3]) || !itemURL(m[1],m[2],m[3])) invalid()
     const inspect = {site:m[1], id:m[2]}
     if (m[3]) inspect.sku = m[3]
     return { inspect, resume:!!values.resume }
@@ -48,7 +53,8 @@ export function parseArgs(args) {
   const valid = s => /^[\p{Script=Han}A-Za-z0-9][\p{Script=Han}A-Za-z0-9 +./&-]{0,39}$/u.test(s) &&
     !/https?|www\.|\d{7}|订单|地址|路\d|街道|电话|手机号|密钥|sk-|token|[a-z0-9]\.(com|cn|net|org)\b/i.test(s)
   if (!valid(model) || !/\d/.test(model) || !/[a-z\p{Script=Han}]/iu.test(model) || (brand && !valid(brand)) || specs.some(s=>!valid(s))) invalid()
-  const sites = [...new Set((values.sites || 'jd,taobao,tmall').split(','))]
+  const sites = [...new Set(values.sites ? values.sites.split(',') :
+    items.length ? items.map(c=>c.site) : ['jd','taobao','tmall'])]
   if (sites.some(s => !Object.hasOwn(platforms,s)) || items.some(c => !sites.includes(c.site))) invalid()
   if (values.limit && !/^[1-5]$/.test(values.limit)) invalid()
   const baseline = values.baseline ? money(values.baseline) : null
@@ -60,7 +66,7 @@ export function parseArgs(args) {
     const remaining = [], search = []
     for (const part of parts) {
       if (sites.includes(part) && !items.length) { search.push(part); continue }
-      const match = /^(jd|taobao|tmall):(\d{6,18})$/.exec(part)
+      const match = /^(jd|taobao|tmall|goofish):(\d{6,18})$/.exec(part)
       if (!match || !sites.includes(match[1]) || remaining.length >= 5) invalid()
       const [,site,id] = match
       if (items.length && !items.some(c=>c.site===site && c.id===id)) invalid()
@@ -117,8 +123,9 @@ export function compare(request, round = browserRound) {
   const sites = request.pending?.sites ?? (request.items.length ? [] : request.sites)
   if (remaining.length) queue.push({items:remaining, sites:[...new Set(remaining.map(c=>c.site))]})
   if (sites.includes('jd')) queue.push({site:'jd',sites:['jd']})
-  const ali = sites.filter(site=>site!=='jd')
+  const ali = sites.filter(site=>site==='taobao' || site==='tmall')
   if (ali.length) queue.push({site:'taobao',sites:ali})
+  if (sites.includes('goofish')) queue.push({site:'goofish',sites:['goofish']})
   let first = true
   const run = step => {
     const result = round({...step,request:{brand,model,limit,specs},first,resume:first && request.resume})

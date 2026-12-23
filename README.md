@@ -8,6 +8,8 @@
 
 [免安装发图试用](https://github.com/TyphonTYPHOEUS/spendwise/releases/latest/download/spendwise-try.zip) · [下载完整技能包](https://github.com/TyphonTYPHOEUS/spendwise/releases/latest/download/spendwise.zip) · [复制体验文本](examples/quickstart.txt) · [版本与校验文件](https://github.com/TyphonTYPHOEUS/spendwise/releases/latest)
 
+**v0.8.0 新增[闲鱼核价](skills/spendwise/references/goofish.md)**　发一条闲鱼公开商品链接，或把闲鱼截图与新机报价一起发来。想跨平台搜同款，可以说“这台还有更低价吗？闲鱼也帮我看看”。
+
 ## 实测 · 天猫卖 2,149 元的显示器，别家多少钱？
 
 2026 年 12 月 22 日，核对淘宝、天猫和京东的商品页。下面是当时的报价，未下单。
@@ -39,6 +41,18 @@
 
 > 1,799 元来自当时的核价记录，选项截图只展示型号。页面价差不能当作实际节省金额，付款前请核对自己的结算价。
 
+## 闲鱼只便宜 5 元，值得买吗？
+
+假设同一型号、同一容量，新机 899 元包邮，有厂家保修。这是一个**虚构例题**。
+
+| 闲鱼卖家怎么说 | 送到手多少钱 | 还要看什么 |
+| --- | --- | --- |
+| 仅拆封，879 元，快递 15 元，在保但无票 | 894 元，比新机低 5 元 | 先选新机。购买凭证和保修能否转移还没确认。 |
+| 未拆封，869 元，邮费到付 | 暂不确定 | 运费低于 30 元才有价格优势。再核对凭证、验货和退换条件。 |
+| 自用，850 元，仅自提 | 只知道挂牌价 | 单列自提，考虑路费、时间和能否当面验货。 |
+
+闲鱼始终与店铺全新报价分开列。未拆封、配件齐全、在保等按卖家声明展示。比价只读公开商品信息，不代发消息、砍价或下单。网页适配处于试用阶段，遇到登录、验证或页面信息不足时，可以改用已遮住个人信息的详情截图。
+
 ## 怎样开始
 
 **只想试一试**　把[体验文本](examples/quickstart.txt)复制到常用 AI，再附商品图或报价。也可以先下载[发图试用包](https://github.com/TyphonTYPHOEUS/spendwise/releases/latest/download/spendwise-try.zip)，解压后看“00-先看这里”。这一版只用你提供的资料，无须安装程序或申请海纳 Key。
@@ -53,7 +67,7 @@
 | --- | --- |
 | 看报价、比截图、问客服、看新回复 | 文字或读图能力。只需一份报价也能开始。 |
 | 复算购物车 | 可按图文计算，复杂整单可用 Node.js 18 以上在本机[复算](skills/spendwise/references/review.md)。 |
-| 查京东、淘宝、天猫的同款 | [逐页核价](skills/spendwise/references/verify.md)使用 Node.js 18 以上和已连接的 Ego Lite。仅比较实际核到的选项与价格。 |
+| 比较京东、淘宝、天猫和闲鱼的同款 | [逐页核价](skills/spendwise/references/verify.md)使用 Node.js 18 以上和已连接的 Ego Lite。仅比较实际核到的选项与价格。 |
 | 增加商品与优惠线索 | 自选[什么值得买海纳](skills/spendwise/references/haina.md)，个人账号按授权查询，可能产生费用。 |
 | 在 Windows 上单独查海纳 | Windows 10／11 x64 可下载 [SpendWise.exe](https://github.com/TyphonTYPHOEUS/spendwise/releases/latest/download/SpendWise.exe)，无须安装 Python。程序未签名，请先核对[源码与校验值](native/spendwise-windows/README.md)，保留系统安全防护。 |
 

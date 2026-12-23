@@ -16,6 +16,16 @@ Get-Content -Raw -Encoding UTF8 examples/cart.json | node skills/spendwise/scrip
 
 预期 `current.total` 为 `183.00`，`alternative.total` 为 `185.00`，`alternativeMinusCurrent` 为 `2.00`。正数表示凑单后要多付。脚本负责复算，勾选项、数量、券门槛和资格需要根据原图或店家回复核对。将新运费改为 `null` 可以查看缺少证据时的行为。
 
+## 离线验证闲鱼核价
+
+用一条虚构报价复算截图中的公开字段。下面的脚本不读取图片，不连接闲鱼。助手负责先看清型号、价格、成色和交付条件。
+
+```sh
+echo '{"model":"M8 Pro","details":"M8 Pro 仅拆封 配件齐全 在保 无票","price":"879","shipping":"运费 15 元","newTotal":"899"}' | node skills/spendwise/scripts/goofish.mjs
+```
+
+应返回 `projectedTotal` 为 `894.00`、`belowNew` 为 `5.00`。将运费换成“到付”或“仅自提”后，两个字段都应缺省。将标价改成 899 元且运费仍为 15 元，`belowNew` 应为 `-15.00`。更多检验见[闲鱼离线测试](tests/test_goofish.mjs)。
+
 ## 运行测试
 
 在 macOS 或 Linux 下使用 Node.js 18 以上与 Python 3.9 以上。
@@ -25,7 +35,7 @@ node --test tests/*.mjs
 python3 -I -B -m unittest discover -s tests
 ```
 
-Node.js 测试覆盖商品规格、链接只读识别、模拟浏览器交接、报价分类和整单计算。Python 测试覆盖请求构造、错误处理和本机凭据路径。平台相关测试在符合条件时会创建独立的临时凭据并清理。Windows 原生凭据测试需要 Windows，Mac 钥匙串测试需要 macOS 和 Swift。
+Node.js 测试覆盖商品规格、链接只读识别、模拟浏览器交接、报价分类、闲鱼独立分组、成色与售后信息、运费和整单计算。Python 测试覆盖请求构造、错误处理和本机凭据路径。平台相关测试在符合条件时会创建独立的临时凭据并清理。Windows 原生凭据测试需要 Windows，Mac 钥匙串测试需要 macOS 和 Swift。
 
 [Windows 客户端源码和构建方法](native/spendwise-windows/README.md)包含程序哈希与校验方法。客户端使用 Go 标准库，相关声明见 [Go 许可证](native/spendwise-windows/LICENSE-Go.txt)。
 
