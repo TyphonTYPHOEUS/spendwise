@@ -2,7 +2,7 @@
   <img src="native/spendwise-windows/winres/spendwise.png" width="78" alt="省钱skill 的购物袋图标">
 </p>
 
-# 省钱skill · SpendWise
+# 省钱skill SpendWise
 
 **下单前，让省钱skill 看一眼。** 发一张商品图、一条公开链接，或贴一段客服回复。先看这单值不值得买，再看哪个价格你真能拿到。
 
