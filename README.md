@@ -8,7 +8,7 @@
 
 [免安装发图试用](https://github.com/TyphonTYPHOEUS/spendwise/releases/latest/download/spendwise-try.zip) · [下载完整技能包](https://github.com/TyphonTYPHOEUS/spendwise/releases/latest/download/spendwise.zip) · [复制体验文本](examples/quickstart.txt) · [版本与校验文件](https://github.com/TyphonTYPHOEUS/spendwise/releases/latest)
 
-**v0.8.0 新增[闲鱼核价](skills/spendwise/references/goofish.md)**　发一条闲鱼公开商品链接，或把闲鱼截图与新机报价一起发来。想跨平台搜同款，可以说“这台还有更低价吗？闲鱼也帮我看看”。
+**v0.9.0 优先用你已有的浏览器。** AI 客户端能读取商品页时，就能直接帮你核价，无须安装 Ego Lite。试着说“这台还有更低价吗？[闲鱼](skills/spendwise/references/goofish.md)也帮我看看”。
 
 ## 实测 · 天猫卖 2,149 元的显示器，别家多少钱？
 
@@ -67,9 +67,17 @@
 | --- | --- |
 | 看报价、比截图、问客服、看新回复 | 文字或读图能力。只需一份报价也能开始。 |
 | 复算购物车 | 可按图文计算，复杂整单可用 Node.js 18 以上在本机[复算](skills/spendwise/references/review.md)。 |
-| 比较京东、淘宝、天猫和闲鱼的同款 | [逐页核价](skills/spendwise/references/verify.md)使用 Node.js 18 以上和已连接的 Ego Lite。仅比较实际核到的选项与价格。 |
+| 比较京东、淘宝、天猫和闲鱼的同款 | 优先用 AI 客户端已获授权的浏览器[逐页核价](skills/spendwise/references/verify.md)。只比较实际核实的规格和价格。 |
 | 增加商品与优惠线索 | 自选[什么值得买海纳](skills/spendwise/references/haina.md)，个人账号按授权查询，可能产生费用。 |
 | 在 Windows 上单独查海纳 | Windows 10／11 x64 可下载 [SpendWise.exe](https://github.com/TyphonTYPHOEUS/spendwise/releases/latest/download/SpendWise.exe)，无须安装 Python。程序未签名，请先核对[源码与校验值](native/spendwise-windows/README.md)，保留系统安全防护。 |
+
+### 会用哪个浏览器？
+
+> 用省钱skill 查 AOC U27U3XD，只看京东和天猫，全新标配一台。帮我核对选中的型号和含运费总价。
+
+- **AI 已经能用浏览器**　直接在任务标签页核价，不需要 Node.js。Safari、Firefox 也可以通过支持它们的客户端使用。想指定浏览器，在请求里加一句“只用我的 Safari”即可。
+- **AI 能运行本机脚本，但没有连接浏览器**　有 Node.js 18 以上时，会优先用系统默认的受支持浏览器，再从已安装的 Chrome、Edge、Chromium、Brave 中选择。临时窗口不带入日常登录状态，可能需要你自己登录，核价结束后关闭。只有明确指定 Ego Lite 时才用它。
+- **没有合适的浏览器或不方便登录**　直接发已遮住个人信息的商品截图或报价。助手会核对看得见的内容，并标明哪些价格还没确认。
 
 ## 拿三张虚构样图试一试
 

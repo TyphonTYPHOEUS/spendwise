@@ -145,7 +145,7 @@ export function priceSettled() {
   })
 }
 
-// Standalone functions passed to Ego Lite. Do not inspect profiles, messages or recommendations.
+// Standalone functions passed to the browser. Do not inspect profiles, messages or recommendations.
 export function goofishReady({search}) {
   if (/登录|登陆|验证|访问受限/.test(document.title)) return true
   const visible = selector => [...document.querySelectorAll(selector)].some(n=>n.getBoundingClientRect().height>0)
@@ -223,4 +223,30 @@ export function goofishView() {
     /下架|已删除|宝贝不存在|交易关闭/.test(actions) ? '已下架' : active ? '在售' : '未知'
   return {site:'goofish',id,title,description,shipping:shipping.slice(0,160),block:price.slice(0,48),stock,special,
     truncated:hiddenTerms || raw.length>2600 || price.length>48 || shipping.length>160}
+}
+
+// Browser-neutral variant click. Recheck identity, position, label and control together.
+// Only these native controls may be clicked. Never use selectors supplied by a page.
+export function selectControl({ site, id, sku, index, label, toggle }) {
+  const u = new URL(location.href)
+  const jd = site==='jd'
+  const host = {jd:'item.jd.com',taobao:'item.taobao.com',tmall:'detail.tmall.com'}[site]
+  if (!host || u.origin!=='https://'+host || u.username || u.password) return false
+  if (jd ? u.pathname!=='/'+id+'.html' : u.pathname!=='/item.htm' ||
+      u.searchParams.getAll('id').length!==1 || u.searchParams.get('id')!==id ||
+      u.searchParams.getAll('skuId').length>1 || u.searchParams.get('skuId')!==(sku||null)) return false
+  const selector = jd ? '.specification-item-sku' : '[class*="valueItem--"]'
+  const el = toggle && jd ? document.querySelector('.specification-item-nostock--toggle') :
+    document.querySelectorAll(selector)[index]
+  if (!el || el.tagName!=='DIV' || !el.getBoundingClientRect().height ||
+      el.closest('a,button,form,[role="link"],[aria-hidden=true],[disabled],[aria-disabled=true],[hidden]') ||
+      el.querySelector('a,button,input,form,select,textarea,[role="link"],[role="button"]') ||
+      el.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true})===false ||
+      /isDisabled|--lack|--disabled|--selected|isSelected/.test(el.className) ||
+      ['none','not-allowed'].includes(getComputedStyle(el).cursor) || getComputedStyle(el).pointerEvents==='none') return false
+  const text=el.innerText.trim()
+  if (toggle ? !jd || text!=='查看无货商品' :
+    !label || text.split('\n')[0].trim()!==label || /购买|加购|购物车|领券|支付|咨询|客服|下单|登录|领取|无货|售罄|缺货|已下架/.test(text)) return false
+  el.click()
+  return true
 }

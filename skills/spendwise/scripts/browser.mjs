@@ -30,7 +30,7 @@ export function searchURL(site, request) {
     : 'https://s.taobao.com/search?q=' + encodeURIComponent(words)
 }
 
-async function navigate(page, url, args) {
+async function denyLocalNetwork(page,url) {
   // Deny irrelevant local-network access for this round only. Never grant permissions.
   const { targetInfo } = await page.cdp('Target.getTargetInfo')
   for (const name of ['local-network-access','local-network','loopback-network']) {
@@ -41,6 +41,10 @@ async function navigate(page, url, args) {
       if (!/unknown permission|invalid permission|not supported/i.test(String(e?.message))) throw e
     }
   }
+}
+
+async function navigate(page, url, args) {
+  if (page.cdp) await denyLocalNetwork(page,url)
   try { await page.goto(url, {timeout: 15000}) }
   catch (e) {
     if (!timeout(e)) throw e
@@ -66,11 +70,13 @@ export async function detail(page, candidate, model, specs = []) {
   if (problem) return { ...view, excluded: problem }
   let choice = choose(view.options,model,specs)
   if (jd && view.folded && !choice.option && !jdSingleSKU(view,model)) {
-    await page.snapshot({scope:'full_page'})
+    await page.snapshot?.({scope:'full_page'})
     await check(page)
     const toggle = '.specification-item-nostock--toggle'
     if (await page.evaluate(s => document.querySelector(s)?.innerText.trim() === '查看无货商品',toggle)) {
-      await page.click('loc=css:' + toggle)
+      if (page.selectControl) {
+        if (!await page.selectControl({ ...candidate, toggle:true })) return {issue:'展开控件发生变化'}
+      } else await page.click('loc=css:' + toggle)
       await wait(page, s => document.querySelector(s)?.innerText.trim() !== '查看无货商品',toggle)
       await check(page)
       view = await page.evaluate(dom.detailView)
@@ -87,15 +93,20 @@ export async function detail(page, candidate, model, specs = []) {
   if (changed) {
     if (!selected.safe) return { ...view, review:'规格控件包含其他操作，未自动点击' }
     // Only click the known native variant container, never seller text or arbitrary links.
-    await page.snapshot({scope:'full_page'})
+    await page.snapshot?.({scope:'full_page'})
     await check(page)
     const current = await page.evaluate(dom.detailView)
     const next = choose(current.options || [],model,specs).option
     if (current.id !== view.id || current.site !== view.site || !next?.safe || next.picked ||
         next.index !== selected.index || next.label !== selected.label) return {issue:'规格列表发生变化'}
     const selector = jd ? '.specification-item-sku' : '[class*="valueItem--"]'
-    const receipt = await page.click('loc=css:' + selector + ' >> nth=' + selected.index)
-    if (receipt?.dialog || receipt?.popups?.length) throw new Manual('dialog')
+    if (page.selectControl) {
+      if (!await page.selectControl({ ...candidate, index:selected.index, label:selected.label, sku:current.sku }))
+        return {issue:'未确认目标规格控件'}
+    } else {
+      const receipt = await page.click('loc=css:' + selector + ' >> nth=' + selected.index)
+      if (receipt?.dialog || receipt?.popups?.length) throw new Manual('dialog')
+    }
     const changedSKU = await wait(page,dom.selectionChanged,{ jd, label:selected.label, oldSKU:view.sku })
     await check(page)
     if (!changedSKU) return {issue:'点击后未确认已选规格及新编号'}
@@ -166,7 +177,13 @@ export async function runRound(api, step) {
   }
   const ours = (await task.tabs()).find(t => t.openedBy === 'agent' && t.label)
   if (!ours) return {status:'stopped'}
-  const page = task.page(ours.label)
+  const result = await readStep(task.page(ours.label),step)
+  if (result.status==='manual') await task.handOff()
+  return result
+}
+
+// Only the adapter owns the tab. All browsers use identical evidence and ranking rules.
+export async function readStep(page, step) {
   try {
     const search = step.type === 'search', { candidate, request } = step
     const jd = step.site === 'jd', goofish = step.site === 'goofish'
@@ -174,12 +191,13 @@ export async function runRound(api, step) {
     if (!url) return {status:'stopped'}
     // After explicit confirmation, preserve any selection the buyer just completed.
     let onTarget = false
-    if (step.resume && !search) {
+    if (step.resume) {
       await check(page)
       onTarget = await page.evaluate(expected => {
         const u = new URL(expected)
+        const param = u.searchParams.has('q') ? 'q' : u.searchParams.has('keyword') ? 'keyword' : 'id'
         return location.origin === u.origin && location.pathname === u.pathname &&
-          new URL(location.href).searchParams.get('id') === u.searchParams.get('id')
+          new URL(location.href).searchParams.get(param) === u.searchParams.get(param)
       },url)
     }
     const ready = onTarget ? await wait(page,goofish ? dom.goofishReady : dom.loaded,{jd,search}) :
@@ -199,10 +217,7 @@ export async function runRound(api, step) {
     else view = await detail(page,candidate,request.model,request.specs)
     return { status:'ok', page: publicFields(view) }
   } catch (e) {
-    if (e instanceof Manual) {
-      await task.handOff()
-      return { status:'manual', reason:e.message }
-    }
+    if (e instanceof Manual) return { status:'manual', reason:e.message }
     throw e
   }
 }

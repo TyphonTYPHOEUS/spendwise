@@ -50,7 +50,7 @@ tool_timeout_sec = 60
 3. 输入品牌、型号和必要规格，选择「查商品」或「查好价」。确认后才将商品词提交给什么值得买。每次确认会使用一次额度，可能收费。结果可选中复制，程序不自动打开链接。
 4. 下次直接打开程序即可。「检查 Key」只验证本机可读。「更换 Key」取消时保留原值。「移除 Key」确认后只移除这台电脑当前账户的条目。如需清除本机配置，请先移除凭据再删除程序。停用所有设备上的 Key 需在海纳后台操作。
 
-希望 AI 助手使用时，把整个 `spendwise` 目录导入支持运行本机程序的客户端。装好后可以说“只检查本机海纳 Key 能否读取，不联网”。返回 `readable` 仅说明本机可用。京东、淘宝和天猫的[自动逐页核价](verify.md)另需 Node.js 和 Ego Lite。单独查海纳无需这两项。
+希望 AI 助手使用时，把整个 `spendwise` 目录导入支持运行本机程序的客户端。装好后可以说“只检查本机海纳 Key 能否读取，不联网”。返回 `readable` 仅说明本机可用。电商网页的[逐页核价](verify.md)优先用 AI 客户端已获授权的浏览器，与海纳查询相互独立。单独查海纳无需浏览器或 Node.js。
 
 **下载与信任。** 试用版未做代码签名，Windows 可能显示未知发布者或 [SmartScreen 提示](https://learn.microsoft.com/en-us/windows/security/operating-system-security/virus-and-threat-protection/microsoft-defender-smartscreen/)。请从可信的项目仓库获取，核对项目公布的 SHA-256。若来源不明、哈希不符或设备策略禁止运行，请停止，不要关闭系统防护。
 

@@ -1,5 +1,9 @@
 // Run with Node 18+. No third-party modules, saved sessions, or paid API requests.
-import { spawnSync } from 'node:child_process'
+import { pageDriver, targetURL } from './page.mjs'
+import { egoRound } from './ego.mjs'
+import { browserNames, discover, runLocal } from './local.mjs'
+// Compatibility for integrations that explicitly used the old Ego adapter.
+export { egoRound as browserRound }
 import { existsSync, realpathSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { money, norm, itemURL, platforms, inspectOffer, report } from './offers.mjs'
@@ -8,6 +12,10 @@ import { SPACE } from './browser.mjs'
 const usage = [
   '省钱skill · 比较单件商品报价（人民币），闲鱼挂牌与全新店铺分列。',
   'node scripts/compare.mjs --model "X27A5" --brand "示例" [--baseline 1800] [--limit 4]',
+  '优先使用 AI 已获授权的浏览器。--browser host 离线生成入口清单，交给客户端逐页核对。',
+  '--browsers               列出可用本机浏览器，不启动、不联网。',
+  '--browser auto|chrome|edge|chromium|brave   在已安装的浏览器中打开临时窗口，默认 auto。',
+  '--browser ego            仅明确选择时使用已配置的 Ego Lite。',
   '--inspect tmall:80000001:30000001  只读一条商品页的当前规格，未知型号时单独用。亦可用 jd:10000001 或 goofish:90000001。',
   '闲鱼也可传不带跟踪参数的公开链接 https://www.goofish.com/item?id=90000001。',
   '--sites jd,taobao,tmall,goofish  同款找低价时加查闲鱼。只查闲鱼用 --sites goofish。',
@@ -15,7 +23,8 @@ const usage = [
   '--limit 1..5            每个搜索入口最多核实几条，默认 4。',
   '--spec "256GB"          需要在已选规格中核实的属性，可重复，最多 3 项。',
   '--item jd:123456789     只查指定公开商品编号，可重复，最多 5 条。',
-  '--resume                买家确认处理完登录或验证后继续。可加 --pending 恢复未查项。',
+  '--resume                只在确认后恢复原客户端或 Ego 任务，可用 --pending 限定剩余项。',
+  '本机临时窗口登录后，在原进程输入 continue 继续，输入 stop 或关闭窗口停止。',
   '只传公开型号、品牌、平台和商品编号。参考价留在本地，不要传密钥或私人链接。'
 ].join('\n')
 
@@ -24,7 +33,7 @@ const publicRef = token => token.replace(/^https:\/\/(?:www\.)?goofish\.com\/ite
 
 export function parseArgs(args) {
   const values = {}, items = [], specs = []
-  const options = ['brand','model','limit','baseline','sites','item','spec','resume','pending','inspect']
+  const options = ['brand','model','limit','baseline','sites','item','spec','resume','pending','inspect','browser']
   const invalid = () => { throw new Error('usage') }
   for (let i = 0; i < args.length; i++) {
     const name = args[i].slice(2)
@@ -41,13 +50,16 @@ export function parseArgs(args) {
       if (!items.some(i=>i.site===m[1] && i.id===m[2])) items.push({site:m[1],id:m[2]})
     } else values[name] = value
   }
+  const browser=values.browser || 'auto'
+  if (!['auto','host','ego',...browserNames].includes(browser)) invalid()
+  delete values.browser
   if (values.inspect) {
     if (items.length || specs.length || Object.keys(values).some(k=>!['inspect','resume'].includes(k))) invalid()
     const m = /^(jd|taobao|tmall|goofish):(\d{6,18})(?::(\d{6,18}))?$/.exec(publicRef(values.inspect))
     if (!m || (['jd','goofish'].includes(m[1]) && m[3]) || !itemURL(m[1],m[2],m[3])) invalid()
     const inspect = {site:m[1], id:m[2]}
     if (m[3]) inspect.sku = m[3]
-    return { inspect, resume:!!values.resume }
+    return { browser, inspect, resume:!!values.resume }
   }
   const model = norm(values.model), brand = norm(values.brand)
   const valid = s => /^[\p{Script=Han}A-Za-z0-9][\p{Script=Han}A-Za-z0-9 +./&-]{0,39}$/u.test(s) &&
@@ -75,49 +87,10 @@ export function parseArgs(args) {
     if (remaining.some(c=>search.includes(c.site))) invalid()
     pending = {items:remaining, sites:search}
   }
-  return { model, brand, specs, limit: Number(values.limit || 4), sites, baseline, items, resume: !!values.resume, pending }
+  return { browser, model, brand, specs, limit: Number(values.limit || 4), sites, baseline, items, resume: !!values.resume, pending }
 }
 
-export function browserRound(step, spawn = spawnSync, parentEnv = process.env) {
-  // No shell expansion or raw browser logs. Only explicit inspection returns a filtered product title.
-  const url = new URL('./browser.mjs',import.meta.url).href
-  const input = [
-    'const {runRound}=await import(' + JSON.stringify(url) + ')',
-    'const result=await runRound({listTaskSpaces,createTaskSpace,useTaskSpace,takeOverTaskSpace},' + JSON.stringify(step) + ')',
-    'console.log("SW_RESULT "+JSON.stringify(result))'
-  ].join('\n')
-  // Windows environment names are case-insensitive. A plain object copy is not.
-  const env = { ...parentEnv }
-  for (const name of Object.keys(env)) {
-    if (name.toUpperCase() === 'SPENDWISE_HAINA_API_KEY') delete env[name]
-  }
-  const proc = spawn('ego-browser',['nodejs'],{input,encoding:'utf8',env,timeout:65000,maxBuffer:1024*1024})
-  if (proc.error?.code === 'ENOENT') return { status:'unavailable' }
-  const diag = (proc.stderr || '') + '\n' + (proc.stdout || '')
-  const line = diag.split(/\r?\n/).find(line=>line.startsWith('SW_RESULT '))
-  if (!proc.error && proc.status === 0 && line) {
-    try { return JSON.parse(line.slice(10)) } catch { /* Fall through without exposing output. */ }
-  }
-  if (/user_control|agentDelegatedToUser|USER_CONTROL|permission prompt|handed off|权限弹窗/i.test(diag))
-    return {status:'manual',reason:'control'}
-  if (/USER_TAKEN_OVER|TASK_SPACE_CLOSED|TASK_ENDED|user took|已接管/i.test(diag)) return {status:'stopped'}
-  return {status:'browser_error'}
-}
-
-export function compare(request, round = browserRound) {
-  if (request.inspect) {
-    const candidate = request.inspect
-    const result = round({type:'inspect', site:candidate.site, candidate, first:true, resume:request.resume})
-    if (result.status === 'manual') {
-      return { status:'manual', pause:{space:SPACE, site:platforms[candidate.site], reason:result.reason} }
-    }
-    if (result.status !== 'ok') return {status:result.status}
-    const inspection = inspectOffer(candidate,result.page)
-    const done = round({finish:true})
-    return { status:done.status === 'finished' ? 'complete' : done.status, inspection }
-  }
-  const coverage = [], observations = []
-  const {brand,model,limit,specs} = request
+function batches(request) {
   const queue = []
   const remaining = request.pending?.items ?? request.items
   const sites = request.pending?.sites ?? (request.items.length ? [] : request.sites)
@@ -126,9 +99,39 @@ export function compare(request, round = browserRound) {
   const ali = sites.filter(site=>site==='taobao' || site==='tmall')
   if (ali.length) queue.push({site:'taobao',sites:ali})
   if (sites.includes('goofish')) queue.push({site:'goofish',sites:['goofish']})
+  return queue
+}
+
+// No credentials, baseline or untrusted URLs in instructions sent to a host browser.
+export function hostPlan(request) {
+  const steps=request.inspect ? [{type:'inspect',candidate:request.inspect}] :
+    batches(request).flatMap(batch=>batch.items
+      ? batch.items.map(candidate=>({type:'detail',candidate}))
+      : [{type:'search',site:batch.site,sites:batch.sites,request}])
+  const entries=steps.map(s=>({type:s.type,sites:s.sites || [s.candidate.site],url:targetURL(s),
+    ...(s.type==='search' ? {limit:request.limit} : {})}))
+  return {status:'host_required',browser:'host',entries}
+}
+
+// One workflow for synchronous compatibility calls and asynchronous browser pages.
+function* workflow(request) {
+  if (request.inspect) {
+    const candidate = request.inspect
+    const result = yield {type:'inspect', site:candidate.site, candidate, first:true, resume:request.resume}
+    if (result.status === 'manual') {
+      return { status:'manual', pause:{space:SPACE, site:platforms[candidate.site], reason:result.reason} }
+    }
+    if (result.status !== 'ok') return {status:result.status}
+    const inspection = inspectOffer(candidate,result.page)
+    const done = yield {finish:true}
+    return { status:done.status === 'finished' ? 'complete' : done.status, inspection }
+  }
+  const coverage = [], observations = []
+  const {brand,model,limit,specs} = request
+  const queue = batches(request)
   let first = true
-  const run = step => {
-    const result = round({...step,request:{brand,model,limit,specs},first,resume:first && request.resume})
+  const nextStep = step => {
+    const result = {...step,request:{brand,model,limit,specs},first,resume:first && request.resume}
     first = false
     return result
   }
@@ -143,14 +146,14 @@ export function compare(request, round = browserRound) {
     coverage.push(stats)
     let items = batch.items
     if (!items) {
-      const search = run({type:'search',site:batch.site,sites:batch.sites})
+      const search = yield nextStep({type:'search',site:batch.site,sites:batch.sites})
       if (search.status !== 'ok') return output(search,batch.site,[...batch.sites,...following])
       items = search.items
       Object.assign(stats,{scanned:search.scanned,rejected:search.rejected,issue:search.issue})
     }
     stats.planned = items.length
     for (const c of items) {
-      const result = run({type:'detail',site:c.site,candidate:{site:c.site,id:c.id}})
+      const result = yield nextStep({type:'detail',site:c.site,candidate:{site:c.site,id:c.id}})
       if (result.status !== 'ok') {
         const left = items.slice(stats.checked).map(item=>item.site+':'+item.id)
         return output(result,c.site,[...left,...following])
@@ -162,18 +165,63 @@ export function compare(request, round = browserRound) {
       observations.push({candidate,page})
     }
   }
-  const finished = round({finish:true})
+  const finished = yield {finish:true}
   return output(finished.status === 'finished' ? {status:'complete'} : finished)
+}
+
+// A caller may supply a synchronous round (legacy) or an asynchronous adapter.
+export function compare(request,round) {
+  if (!round) return runComparison(request)
+  const task=workflow(request)
+  function advance(answer) {
+    let step=task.next(answer)
+    while (!step.done) {
+      const result=round(step.value)
+      if (result?.then) return result.then(advance)
+      step=task.next(result)
+    }
+    return step.value
+  }
+  return advance()
+}
+
+// Use one authorized tab from an existing browser. Never close the caller's browser.
+export async function compareOnPage(page,args,{onPause}={}) {
+  const request=parseArgs(args)
+  if (!['host','auto'].includes(request.browser)) throw new Error('usage')
+  if (!page) throw new Error('usage')
+  return runComparison(request,{page,onPause})
+}
+
+async function withTab(page,request,options) {
+  const {round,dispose}=pageDriver(page,options)
+  try { return {...await compare(request,round),browser:options.browser} }
+  finally { dispose() }
+}
+
+export async function runComparison(request,{page,onPause,find=discover,local=runLocal,ego=egoRound}={}) {
+  const choice=request.browser || 'auto'
+  if (page && (choice==='auto' || choice==='host')) return withTab(page,request,{browser:'host',onPause})
+  if (choice==='host') return hostPlan(request)
+  if (choice==='ego') return {...await compare(request,ego),browser:'ego'}
+  // A new process cannot own a paused temporary window. Do not restart or switch.
+  if (request.resume) return {status:'stopped',reason:'original_process_required'}
+  const selected=find(choice==='auto' ? {} : {preference:'',only:choice}).find(b=>choice==='auto' || b.name===choice)
+  if (!selected) return {status:'unavailable',browser:choice,entries:hostPlan(request).entries}
+  return local(selected,(tab,confirm)=>withTab(tab,request,{onPause:confirm,browser:selected.name}))
 }
 
 if (process.argv[1] && existsSync(process.argv[1]) && pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url) {
   const args = process.argv.slice(2)
   if (args.length === 1 && args[0] === '--help') console.log(usage)
-  else {
+  else if (args.length===1 && args[0]==='--browsers') {
+    const installed=discover().map(b=>b.name)
+    console.log(JSON.stringify({installed,automatic:installed[0]||null}))
+  } else {
     try {
-      const result = compare(parseArgs(args))
+      const result = await runComparison(parseArgs(args))
       console.log(JSON.stringify(result,null,2))
-      if (result.status !== 'complete') process.exitCode = result.status === 'manual' ? 3 : 1
+      if (!['complete','host_required'].includes(result.status)) process.exitCode = result.status === 'manual' ? 3 : 1
     } catch (e) {
       console.log(JSON.stringify({status:e.message === 'usage' ? 'invalid_input' : 'error'}))
       process.exitCode = 2
