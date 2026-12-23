@@ -1,0 +1,54 @@
+{
+  "RT_GROUP_ICON": {
+    "#1": {
+      "0000": [
+        "spendwise.png"
+      ]
+    }
+  },
+  "RT_MANIFEST": {
+    "#1": {
+      "0000": {
+        "identity": {
+          "name": "SpendWise.Haina",
+          "version": "0.7.1.0"
+        },
+        "description": "SpendWise",
+        "minimum-os": "win10",
+        "execution-level": "as invoker",
+        "ui-access": false,
+        "auto-elevate": false,
+        "dpi-awareness": "system",
+        "use-common-controls-v6": true
+      }
+    }
+  },
+  "RT_VERSION": {
+    "#1": {
+      "0000": {
+        "fixed": {
+          "file_version": "0.7.1.0",
+          "product_version": "0.7.1.0"
+        },
+        "info": {
+          "0804": {
+            "FileDescription": "省钱skill · 海纳商品与好价查询",
+            "FileVersion": "0.7.1.0",
+            "InternalName": "SpendWise",
+            "OriginalFilename": "SpendWise.exe",
+            "ProductName": "省钱skill · SpendWise",
+            "ProductVersion": "0.7.1"
+          },
+          "0409": {
+            "FileDescription": "SpendWise for Windows",
+            "FileVersion": "0.7.1.0",
+            "InternalName": "SpendWise",
+            "OriginalFilename": "SpendWise.exe",
+            "ProductName": "SpendWise",
+            "ProductVersion": "0.7.1"
+          }
+        }
+      }
+    }
+  }
+}

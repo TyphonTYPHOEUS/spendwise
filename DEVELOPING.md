@@ -1,0 +1,34 @@
+# 验证省钱skill
+
+在仓库根目录执行。测试使用虚构商品、模拟网页和合成凭据，不会消费海纳账号额度。
+
+## 复算截图
+
+```sh
+node skills/spendwise/scripts/cart.mjs < examples/cart.json
+```
+
+PowerShell 可以使用以下管道。
+
+```powershell
+Get-Content -Raw -Encoding UTF8 examples/cart.json | node skills/spendwise/scripts/cart.mjs
+```
+
+预期 `current.total` 为 `183.00`，`alternative.total` 为 `185.00`，`alternativeMinusCurrent` 为 `2.00`。正数表示凑单后要多付。脚本负责复算，勾选项、数量、券门槛和资格需要根据原图或店家回复核对。将新运费改为 `null` 可以查看缺少证据时的行为。
+
+## 运行测试
+
+在 macOS 或 Linux 下使用 Node.js 18 以上与 Python 3.9 以上。
+
+```sh
+node --test tests/*.mjs
+python3 -I -B -m unittest discover -s tests
+```
+
+Node.js 测试覆盖商品规格、链接只读识别、模拟浏览器交接、报价分类和整单计算。Python 测试覆盖请求构造、错误处理和本机凭据路径。平台相关测试在符合条件时会创建独立的临时凭据并清理。Windows 原生凭据测试需要 Windows，Mac 钥匙串测试需要 macOS 和 Swift。
+
+[Windows 客户端源码和构建方法](native/spendwise-windows/README.md)包含程序哈希与校验方法。客户端使用 Go 标准库，相关声明见 [Go 许可证](native/spendwise-windows/LICENSE-Go.txt)。
+
+## 反馈问题
+
+请用虚构型号和金额给出复现步骤、预期结果与实际结果。提交前去掉账号、个人信息、订单、密钥、登录状态、私人链接和真实购物记录。

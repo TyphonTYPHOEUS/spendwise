@@ -1,0 +1,10 @@
+{
+  "current": {
+    "items": [{"unit":"72.90","qty":2}, {"line":"41.20"}, {"unit":"98","qty":1,"selected":false}],
+    "shipping":"6", "fees":"0", "extraDiscount":"10", "shown":"183.00"
+  },
+  "alternative": {
+    "items": [{"unit":"72.90","qty":2}, {"line":"41.20"}, {"line":"15"}],
+    "shipping":"13", "fees":"0", "extraDiscount":"30"
+  }
+}
